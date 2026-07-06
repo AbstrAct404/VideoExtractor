@@ -48,7 +48,10 @@ _DEFAULTS = {
     "uploaded_tmp": None,      # 上传临时目录
     "_do_extract": False,      # 触发提取
     "_prev_upload_names": [],  # 防重复上传
+    "_processed_upload_names": set(),  # 已处理过的上传文件名（按原始名去重）
+    "_upload_name_to_path": {},  # 原始文件名 → discovered 路径映射
     "_show_exit_confirm": False,  # 退出确认弹窗
+    "_save_notification": None,   # 保存成功通知路径（None 表示不显示）
 }
 for k, v in _DEFAULTS.items():
     if k not in st.session_state:
@@ -63,6 +66,8 @@ def reset_all():
     st.session_state.discovered = []
     st.session_state._do_extract = False
     st.session_state._prev_upload_names = []
+    st.session_state._processed_upload_names = set()
+    st.session_state._upload_name_to_path = {}
     st.session_state._show_exit_confirm = False
     if st.session_state.uploaded_tmp and os.path.isdir(st.session_state.uploaded_tmp):
         shutil.rmtree(st.session_state.uploaded_tmp, ignore_errors=True)
@@ -119,15 +124,23 @@ def do_save_uploads(uploaded_files, append: bool = False) -> bool:
         tmp_dir = tempfile.mkdtemp(prefix="video_info_")
         st.session_state.uploaded_tmp = tmp_dir
         st.session_state.discovered = []
+        st.session_state._processed_upload_names = set()
+        st.session_state._upload_name_to_path = {}
     else:
         tmp_dir = st.session_state.uploaded_tmp
         if not tmp_dir or not os.path.isdir(tmp_dir):
             tmp_dir = tempfile.mkdtemp(prefix="video_info_")
             st.session_state.uploaded_tmp = tmp_dir
-    existing = set(st.session_state.discovered)
+
+    processed = st.session_state._processed_upload_names
+    name_map = st.session_state._upload_name_to_path
     saved = []
     for uf in uploaded_files:
+        # 用原始文件名去重：同一批次或之前已处理过的同名文件不再添加
+        if uf.name in processed:
+            continue
         dst = os.path.join(tmp_dir, uf.name)
+        # 磁盘上已有同名文件（来自更早批次），加序号避免覆盖
         if os.path.exists(dst):
             base, ext = os.path.splitext(uf.name)
             i = 1
@@ -136,20 +149,51 @@ def do_save_uploads(uploaded_files, append: bool = False) -> bool:
                 i += 1
         with open(dst, "wb") as f:
             f.write(uf.getbuffer())
-        if dst not in existing:
-            saved.append(dst)
+        saved.append(dst)
+        processed.add(uf.name)
+        name_map[uf.name] = dst  # 记录映射，用于后续删除同步
+
     st.session_state.discovered.extend(saved)
     sync_checkboxes()
     return True
 
 
+def do_remove_uploads(removed_names: list[str]):
+    """用户在 file_uploader 中点 × 删除文件时，同步从 discovered 中移除。"""
+    if not removed_names:
+        return
+    name_map = st.session_state._upload_name_to_path
+    paths_to_remove = set()
+    for name in removed_names:
+        path = name_map.pop(name, None)
+        if path:
+            paths_to_remove.add(path)
+        # 同时从 processed 集合中移除，以便用户重新上传同名文件
+        st.session_state._processed_upload_names.discard(name)
+    if paths_to_remove:
+        st.session_state.discovered = [
+            p for p in st.session_state.discovered if p not in paths_to_remove
+        ]
+        # 清理对应的 checkbox key（格式为 chk_{path}）
+        for key in list(st.session_state.keys()):
+            if key.startswith("chk_"):
+                path = key[4:]  # 提取路径
+                if path in paths_to_remove:
+                    del st.session_state[key]
+
+
 def open_folder_picker() -> str | None:
     try:
+        script = (
+            'tell application "Finder"\n'
+            '  activate\n'
+            '  set folderPath to POSIX path of '
+            '(choose folder with prompt "选择视频文件夹" '
+            f'default location POSIX file "{APP_DIR}")\n'
+            'end tell'
+        )
         result = subprocess.run(
-            ["osascript", "-e",
-             'tell application "Finder" to set folderPath to POSIX path of '
-             '(choose folder with prompt "选择视频文件夹" '
-             f'default location POSIX file "{APP_DIR}")'],
+            ["osascript", "-e", script],
             capture_output=True, text=True, timeout=60,
         )
         folder = result.stdout.strip()
@@ -246,13 +290,20 @@ with st.sidebar:
             help="支持 mp4 / mov / mkv / avi 等常见视频格式",
             label_visibility="collapsed", key="file_uploader",
         )
-        if uploaded:
-            names = [f.name for f in uploaded]
-            if names != st.session_state._prev_upload_names:
-                st.session_state._prev_upload_names = names
+        current_names = [f.name for f in uploaded] if uploaded else []
+        prev_names = st.session_state._prev_upload_names
+
+        if current_names != prev_names:
+            # 检测用户在 widget 中删除了哪些文件
+            removed = [n for n in prev_names if n not in current_names]
+            if removed:
+                do_remove_uploads(removed)
+            # 新增的文件正常保存
+            if current_names:
                 do_save_uploads(uploaded, append=append_mode)
-                reset_results_only()
-                st.rerun()
+            st.session_state._prev_upload_names = current_names
+            reset_results_only()
+            st.rerun()
 
     else:
         st.caption(f"默认目录：`{APP_DIR}`")
@@ -341,7 +392,7 @@ elif st.session_state.results is None:
         def _select_none():
             for p in st.session_state.discovered:
                 st.session_state[f"chk_{p}"] = False
-        st.button("☐ 全不选", width="stretch", key="btn_none", on_click=_select_none)
+        st.button("❌ 全不选", width="stretch", key="btn_none", on_click=_select_none)
     with btn_col3:
         def _trigger_extract():
             st.session_state._do_extract = True
@@ -354,9 +405,21 @@ elif st.session_state.results is None:
 
     st.caption("勾选需要提取信息的文件，然后点击「提取所选文件」")
 
+    # ── 保存成功通知 ──
+    if st.session_state._save_notification:
+        save_path = st.session_state._save_notification
+        with st.container():
+            nc1, nc2 = st.columns([12, 1])
+            with nc1:
+                st.success(f"✅ 提取结果已保存至：`{save_path}`")
+            with nc2:
+                if st.button("✖", key="btn_dismiss_save", type="tertiary"):
+                    st.session_state._save_notification = None
+                    st.rerun()
+
     # 文件表格（带勾选）
     st.markdown("---")
-    header_cols = st.columns([0.4, 4, 1.2, 0.8, 4])
+    header_cols = st.columns([1, 4, 1.2, 0.8, 4])
     header_cols[0].markdown("**选择**")
     header_cols[1].markdown("**文件名**")
     header_cols[2].markdown("**大小**")
@@ -367,7 +430,7 @@ elif st.session_state.results is None:
         fname = os.path.basename(path)
         fsize = human_size(path)
         ext = Path(path).suffix.upper().lstrip(".")
-        cols = st.columns([0.4, 4, 1.2, 0.8, 4])
+        cols = st.columns([1, 4, 1.2, 0.8, 4])
         with cols[0]:
             st.checkbox("sel", key=f"chk_{path}", label_visibility="collapsed")
         with cols[1]:
@@ -387,34 +450,28 @@ elif st.session_state.results is not None:
     st.divider()
 
     # ── 顶部操作栏 ──
-    top1, top2, top3, top4 = st.columns([2, 1.2, 1.2, 1.5])
+    top1, _, top3 = st.columns([2, 3, 1.5])
     with top1:
         st.markdown("### 📈 提取结果")
-    with top2:
+    with top3:
         def _go_back():
             st.session_state._show_exit_confirm = True
         st.button("⬅️ 返回文件列表", width="stretch", key="btn_back", on_click=_go_back)
-    with top3:
-        def _re_extract():
-            st.session_state._do_extract = True
-            st.session_state.results = None
-        st.button("🔄 重新提取", width="stretch", key="btn_re_extract", on_click=_re_extract)
-    with top4:
-        pass  # 占位
 
     # ── 退出确认弹窗 ──
     if st.session_state._show_exit_confirm:
         st.warning("⚠️ 返回文件列表前，是否需要保存当前提取结果？")
-        wc1, wc2, wc3 = st.columns([1, 1, 3])
+        wc1, wc2, _ = st.columns([2, 3, 5])
         with wc1:
-            if st.button("💾 保存并返回", key="btn_save_exit", type="primary"):
+            if st.button("💾 保存并返回", key="btn_save_exit", type="primary", use_container_width=True):
                 auto_save_results()
                 saved_path = st.session_state.get("_last_saved_path", "")
+                st.session_state._save_notification = saved_path
                 st.session_state._show_exit_confirm = False
                 st.session_state.results = None
                 st.rerun()
         with wc2:
-            if st.button("❌ 不保存，直接返回", key="btn_nosave_exit"):
+            if st.button("❌ 不保存，直接返回", key="btn_nosave_exit", use_container_width=True):
                 st.session_state._show_exit_confirm = False
                 st.session_state.results = None
                 st.rerun()
@@ -516,4 +573,4 @@ elif st.session_state.results is not None:
                         if v: st.markdown(f"- **{k}**：{v}")
 
     st.divider()
-    st.caption("💡 左侧可随时追加新文件 · 点击「重新提取」刷新结果 · 点击「返回文件列表」调整勾选")
+    st.caption("💡 左侧可随时追加新文件 · 点击「返回文件列表」调整勾选")
