@@ -5,3 +5,4 @@ exports/
 *.xlsx
 *.csv
 __pycache__/
+HANDOFF.md
