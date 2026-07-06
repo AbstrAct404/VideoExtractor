@@ -97,6 +97,17 @@ def get_selected() -> list[str]:
     return [p for p in st.session_state.discovered if st.session_state.get(f"chk_{p}", False)]
 
 
+def unique_path(filepath: str) -> str:
+    """如果文件已存在，在文件名后加 (1)、(2)... 避免覆盖。"""
+    if not os.path.exists(filepath):
+        return filepath
+    base, ext = os.path.splitext(filepath)
+    i = 1
+    while os.path.exists(f"{base}({i}){ext}"):
+        i += 1
+    return f"{base}({i}){ext}"
+
+
 def do_scan_folder(folder: str, recursive: bool, append: bool = False) -> bool:
     folder = os.path.expanduser(folder)
     if not os.path.isdir(folder):
@@ -239,7 +250,7 @@ def auto_save_results():
         return
     export_dir = os.path.join(APP_DIR, "exports")
     os.makedirs(export_dir, exist_ok=True)
-    p = os.path.join(export_dir, "视频信息汇总.xlsx")
+    p = unique_path(os.path.join(export_dir, "视频信息汇总.xlsx"))
     export_excel(st.session_state.results, p)
     st.session_state._last_saved_path = p
 
@@ -408,14 +419,13 @@ elif st.session_state.results is None:
     # ── 保存成功通知 ──
     if st.session_state._save_notification:
         save_path = st.session_state._save_notification
-        with st.container():
-            nc1, nc2 = st.columns([12, 1])
-            with nc1:
-                st.success(f"✅ 提取结果已保存至：`{save_path}`")
-            with nc2:
-                if st.button("✖", key="btn_dismiss_save", type="tertiary"):
-                    st.session_state._save_notification = None
-                    st.rerun()
+        nc1, nc2 = st.columns([9, 1])
+        with nc1:
+            st.success(f"✅ 提取结果已保存至：`{save_path}`")
+        with nc2:
+            if st.button("✖ 关闭", key="btn_dismiss_save", type="tertiary"):
+                st.session_state._save_notification = None
+                st.rerun()
 
     # 文件表格（带勾选）
     st.markdown("---")
@@ -524,14 +534,14 @@ elif st.session_state.results is not None:
     with ec1:
         if st.button("📥 导出 Excel", width="stretch", key="btn_excel"):
             os.makedirs(export_dir, exist_ok=True)
-            p = os.path.join(export_dir, "视频信息汇总.xlsx")
+            p = unique_path(os.path.join(export_dir, "视频信息汇总.xlsx"))
             export_excel(results, p)
             st.session_state._excel_path = p
             st.rerun()
     with ec2:
         if st.button("📥 导出 CSV", width="stretch", key="btn_csv"):
             os.makedirs(export_dir, exist_ok=True)
-            p = os.path.join(export_dir, "视频信息汇总.csv")
+            p = unique_path(os.path.join(export_dir, "视频信息汇总.csv"))
             export_csv(results, p)
             st.session_state._csv_path = p
             st.rerun()
