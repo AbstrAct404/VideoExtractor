@@ -21,16 +21,16 @@
 
 ```bash
 # 基本用法：可读格式输出
-python video_info.py video.mp4
+python3 video_info.py assets/video.mp4
 
 # JSON 格式输出（适合程序消费）
-python video_info.py video.mp4 --json
+python3 video_info.py assets/video.mp4 --json
 
 # 批量处理多个文件
-python video_info.py video1.mp4 video2.mov video3.avi
+python3 video_info.py assets/video1.mp4 assets/video2.mov assets/video3.avi
 
 # 指定 ffprobe 路径（非标准安装位置时使用）
-python video_info.py video.mp4 --ffprobe /usr/local/bin/ffprobe
+python3 video_info.py assets/video.mp4 --ffprobe /usr/local/bin/ffprobe
 ```
 
 ### 输出示例
