@@ -1,5 +1,120 @@
 # 视频源信息提取工具
 
+基于 `ffprobe` 的视频信息提取工具集，提供 **CLI**、**Python API**、**批量扫描**、**Streamlit 网页** 四种使用方式。
+
+---
+
+## 环境要求
+
+| 依赖 | 版本 | 安装方式 |
+|------|------|---------|
+| Python | 3.7+ | — |
+| ffmpeg（含 ffprobe） | 任意 | `brew install ffmpeg`（macOS）/ `apt install ffmpeg`（Linux）|
+| openpyxl | 任意 | `pip install openpyxl`（Excel 导出）|
+| streamlit | 1.x | `pip install streamlit`（网页界面）|
+
+---
+
+## 快速开始
+
+### 1. Streamlit 网页界面（推荐）
+
+```bash
+streamlit run app.py
+```
+
+浏览器打开 `http://localhost:8501`：
+
+1. **左侧**：通过路径输入 / 拖拽上传 / 文件夹选择器导入视频文件
+2. **右侧 - 文件列表**：勾选需要处理的文件，点击「提取所选文件」
+3. **右侧 - 结果页**：查看统计概览、详细表格、单文件详情，导出 Excel/CSV
+4. 左侧可随时追加新文件；结果页有「返回文件列表」按钮（带保存确认）
+
+### 2. CLI 命令行
+
+```bash
+# 可读格式输出
+python3 video_info.py video.mp4
+
+# JSON 格式
+python3 video_info.py video.mp4 --json
+
+# 多文件
+python3 video_info.py v1.mp4 v2.mov v3.avi
+```
+
+### 3. 批量扫描 + Excel 导出（Python API）
+
+```python
+from batch_video_info import batch_extract, export_excel
+
+results = batch_extract("/path/to/videos", recursive=True)
+export_excel(results, "视频信息汇总.xlsx")
+```
+
+---
+
+## 项目结构
+
+```
+Video/
+├── video_info.py          # 核心：单文件视频信息提取（CLI + API）
+├── batch_video_info.py    # 批量扫描文件夹 + Excel/CSV 导出
+├── app.py                 # Streamlit 网页界面
+├── example.py             # Python API 调用示例
+├── exports/               # 导出的 Excel/CSV 文件（gitignore）
+└── assets/                # 测试视频素材
+```
+
+---
+
+## 数据结构
+
+### VideoInfo
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `file_path` | str | 文件绝对路径 |
+| `duration` | float | 时长（秒）|
+| `duration_human` | str | HH:MM:SS.mmm |
+| `file_size_human` | str | 人类可读大小 |
+| `format_name` | str | 容器格式 |
+| `video_streams` | list | 视频流列表 |
+| `audio_streams` | list | 音频流列表 |
+
+### VideoStreamInfo
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `codec_name` | str | 编码（h264/hevc/vp9/av1）|
+| `width` / `height` | int | 分辨率 |
+| `frame_rate_float` | float | 帧率（如 29.97）|
+| `pix_fmt` | str | 像素格式（yuv420p 等）|
+| `profile` | str | 编码 Profile |
+| `color_space` | str | 色彩空间 |
+
+---
+
+## 支持格式
+
+`mp4` `mov` `mkv` `avi` `flv` `wmv` `webm` `ts` `m4v` `3gp` `mpg` `mpeg` `vob` `mts` `rmvb`
+
+---
+
+## 常见问题
+
+**Q: 提示 `未找到 ffprobe`**
+```bash
+brew install ffmpeg   # macOS
+sudo apt install ffmpeg  # Linux
+```
+
+**Q: ffprobe 不在 PATH 中**
+```bash
+python3 video_info.py video.mp4 --ffprobe /opt/homebrew/bin/ffprobe
+```
+# 视频源信息提取工具
+
 基于 `ffprobe` 的轻量级视频信息提取工具，支持提取时长、分辨率、帧率、编码格式、码率、色彩空间等完整元数据。提供 **CLI 单文件提取**、**批量扫描 + Excel 导出**、**Streamlit 网页界面** 三种使用方式。
 
 ---
