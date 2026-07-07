@@ -6,3 +6,4 @@ exports/
 *.csv
 __pycache__/
 HANDOFF.md
+.env
